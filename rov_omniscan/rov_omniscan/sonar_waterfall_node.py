@@ -7,7 +7,7 @@ colour = echo strength. Columns are distance from the transducer, left to right.
 Subscribes:
     omniscan450/profile    rov_interfaces/OmniscanProfile
 Publishes:
-    omniscan450/waterfall  sensor_msgs/Image (rgb8)
+    omniscan450/waterfall  sensor_msgs/Image (rgb8), reliable QoS: subscribe with reliable QoS too
 
 Parameters:
     history       pings (rows) kept in the image
@@ -25,10 +25,14 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 from rov_interfaces.msg import OmniscanProfile
+
+# Reliable, newest only, as for the multibeam fan: best-effort delivery loses many images
+# this large (~540 kB at 600 x 300).
+WATERFALL_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 
 
 class SonarWaterfallNode(Node):
@@ -49,7 +53,7 @@ class SonarWaterfallNode(Node):
 
         self.create_subscription(OmniscanProfile, 'omniscan450/profile', self._on_profile,
                                  qos_profile_sensor_data)
-        self.image_pub = self.create_publisher(Image, 'omniscan450/waterfall', qos_profile_sensor_data)
+        self.image_pub = self.create_publisher(Image, 'omniscan450/waterfall', WATERFALL_QOS)
         self.create_timer(1.0 / self.get_parameter('publish_rate').value, self._publish)
 
     def _on_profile(self, msg):

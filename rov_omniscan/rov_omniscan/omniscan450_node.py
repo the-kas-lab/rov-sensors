@@ -17,9 +17,11 @@ Parameters (range settings can be changed live, e.g. from Foxglove's Parameters 
     listen_only             don't configure the sonar, just publish what it sends
     frame_id                TF frame of the transducer
     peak_blank_m            ignore this much ring-down near the transducer when finding the peak
+    stall_timeout_s         reconnect (and resend the settings) if no ping arrives for this long
 
 The sonar connection is retried every 2 s, so the node can start before the
-sonar (or the mock) is up and survives the link dropping.
+sonar (or the mock) is up and survives the link dropping. On shutdown the sonar
+is told to stop pinging, unless listen_only is set.
 """
 
 import array
@@ -51,6 +53,41 @@ builtins.print = lambda *a, **k: None if a[:2] == ("Unknown message: ", 0) else 
 
 PING_PARAM_NAMES = ('start_m', 'range_m', 'num_results', 'gain_index', 'ping_rate_hz')
 RECONNECT_DELAY_S = 2.0
+CONNECT_TIMEOUT_S = 2.0           # TCP connect; keeps shutdown quick when the sonar is unreachable
+SHUTDOWN_CONNECT_TIMEOUT_S = 1.0  # keep shutdown well inside ros2 launch's 5 s before it escalates
+
+
+class _Omniscan450(Omniscan450):
+    """brping's Omniscan450 with a non-spinning socket read.
+
+    brping 0.2.5's read_io() loops until recv() returns fewer than 4096 bytes and
+    ignores BlockingIOError, so when the sonar sends nothing it spins forever at
+    100% CPU, and wait_message()'s timeout never fires. Read what is available and return.
+    """
+
+    def read_io(self):
+        try:
+            data = self.iodev.recv(4096)
+        except BlockingIOError:
+            return  # nothing waiting; wait_message() polls again until its timeout
+        except ConnectionResetError as e:
+            raise ConnectionError(f'Socket connection was reset: {e}')
+        if not data:
+            raise ConnectionError('TCP connection closed by peer.')
+        self._input_buffer.extendleft(data)
+
+
+def check_ping_params(p):
+    """Why the sonar should not get these settings, or None if they're fine."""
+    if p['range_m'] <= 0 or p['start_m'] < 0:
+        return 'start_m must be >= 0 and range_m > 0'
+    if not 1 <= p['num_results'] <= 32000:
+        return 'num_results must be 1-32000'
+    if not -1 <= p['gain_index'] <= 7:
+        return 'gain_index must be -1 (auto) or 0-7'
+    if p['ping_rate_hz'] < 0:
+        return 'ping_rate_hz must be >= 0'
+    return None
 
 
 def scale_power_db(msg):
@@ -83,7 +120,13 @@ class Omniscan450Node(Node):
         self.declare_parameter('listen_only', False)
         self.declare_parameter('frame_id', 'omniscan450_link')
         self.declare_parameter('peak_blank_m', 0.2)
+        self.declare_parameter('stall_timeout_s', 5.0)
         self.add_on_set_parameters_callback(self._on_set_parameters)
+        # The callback only checks later changes; refuse bad start values too, rather than
+        # send them to the sonar.
+        problem = check_ping_params(self._ping_params())
+        if problem:
+            raise SystemExit(f'omniscan450: {problem}')
 
         self.profile_pub = self.create_publisher(OmniscanProfile, 'omniscan450/profile',
                                                  qos_profile_sensor_data)
@@ -91,6 +134,7 @@ class Omniscan450Node(Node):
 
         self._sonar = None
         self._sonar_lock = threading.Lock()  # guards self._sonar against reconnects
+        self._sonar_enabled = False  # this node has started the sonar pinging: stop it on shutdown
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._run, daemon=True)
         self._reader.start()
@@ -103,8 +147,8 @@ class Omniscan450Node(Node):
             host = self.get_parameter('host').value
             port = self.get_parameter('port').value
             try:
-                sonar = Omniscan450()
-                sonar.connect_tcp(host, port)
+                sonar = _Omniscan450()
+                sonar.connect_tcp(host, port, timeout=CONNECT_TIMEOUT_S)
                 if not sonar.initialize():
                     raise ConnectionError('no reply to device_information request')
                 self.get_logger().info(
@@ -115,6 +159,7 @@ class Omniscan450Node(Node):
                     self._sonar = sonar
                 if not self.get_parameter('listen_only').value:
                     self._send_ping_params(sonar, self._ping_params())
+                    self._sonar_enabled = True
                 self._read_loop(sonar)
             except Exception as e:  # brping raises plain Exception on connect failures
                 if self._stop.is_set() or not rclpy.ok():
@@ -129,13 +174,16 @@ class Omniscan450Node(Node):
             self._stop.wait(RECONNECT_DELAY_S)
 
     def _read_loop(self, sonar):
+        stall_timeout = self.get_parameter('stall_timeout_s').value
         last_rx = time.monotonic()
         while not self._stop.is_set() and rclpy.ok():
             msg = sonar.wait_message([definitions.OMNISCAN450_OS_MONO_PROFILE], timeout=1.0)
             if msg is None:
-                if time.monotonic() - last_rx > 3.0:
-                    self.get_logger().warn('No profiles from the sonar (is it enabled / pinging?)',
-                                           throttle_duration_sec=10.0)
+                if time.monotonic() - last_rx > stall_timeout:
+                    # Reconnecting also resends the settings, which restarts a sonar that
+                    # another client stopped.
+                    raise TimeoutError(f'no profiles for {stall_timeout:.0f} s '
+                                       '(is the sonar enabled / pinging?)')
                 continue
             last_rx = time.monotonic()
             self._publish(msg)
@@ -161,17 +209,13 @@ class Omniscan450Node(Node):
         if not changed:
             return SetParametersResult(successful=True)
         p = self._ping_params(changed)
-        if p['range_m'] <= 0 or p['start_m'] < 0:
-            return SetParametersResult(successful=False, reason='start_m must be >= 0 and range_m > 0')
-        if not 1 <= p['num_results'] <= 32000:
-            return SetParametersResult(successful=False, reason='num_results must be 1-32000')
-        if not -1 <= p['gain_index'] <= 7:
-            return SetParametersResult(successful=False, reason='gain_index must be -1 (auto) or 0-7')
-        if p['ping_rate_hz'] < 0:
-            return SetParametersResult(successful=False, reason='ping_rate_hz must be >= 0')
+        problem = check_ping_params(p)
+        if problem:
+            return SetParametersResult(successful=False, reason=problem)
         with self._sonar_lock:
             if self._sonar is not None and not self.get_parameter('listen_only').value:
                 self._send_ping_params(self._sonar, p)
+                self._sonar_enabled = True
                 self.get_logger().info(f'Reconfigured sonar: {changed}')
         return SetParametersResult(successful=True)
 
@@ -218,15 +262,25 @@ class Omniscan450Node(Node):
         self.peak_pub.publish(rng)
 
     def shutdown(self):
+        # Stop the reader first, so it can't restart the sonar after it is stopped below.
         self._stop.set()
-        with self._sonar_lock:
-            if self._sonar is not None and not self.get_parameter('listen_only').value:
-                try:
-                    # Stop pinging so the sonar isn't left transmitting.
-                    self._sonar.control_os_ping_params(enable=False)
-                except Exception:
-                    pass
         self._reader.join(timeout=3.0)
+        if not self._sonar_enabled or self.get_parameter('listen_only').value:
+            return
+        # Don't rely on the reader's connection: between retries it has none, and the sonar
+        # keeps pinging without a client.
+        host = self.get_parameter('host').value
+        port = self.get_parameter('port').value
+        try:
+            sonar = _Omniscan450()
+            sonar.connect_tcp(host, port, timeout=SHUTDOWN_CONNECT_TIMEOUT_S)
+            try:
+                # Stop pinging so the sonar isn't left transmitting.
+                sonar.control_os_ping_params(enable=False)
+            finally:
+                sonar.iodev.close()
+        except Exception as e:  # brping raises plain Exception on connect failures
+            self.get_logger().warn(f'Could not stop the Omniscan at {host}:{port} on shutdown: {e}')
 
 
 def main(args=None):
