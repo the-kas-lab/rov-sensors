@@ -13,11 +13,10 @@ The REST API mirrors firmware 1.5.0: the same endpoints, field names, models and
 
 ## Setup
 
-It runs in the `rov-sensors` conda env, which needs GStreamer's RTSP server and the x264 encoder on top of the reader's packages:
+It uses the project `.venv` (fastapi, uvicorn: see the main README's first-time setup). Its RTSP stream also needs GStreamer's RTSP server and the x264 encoder:
 
 ```bash
-conda install -n rov-sensors -c conda-forge pygobject gstreamer gst-plugins-base gst-plugins-good \
-    gst-plugins-bad gst-plugins-ugly gst-libav gst-rtsp-server
+sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly
 ```
 
 Without them the mock still starts, but serves only the REST API and logs a warning.
@@ -25,13 +24,14 @@ Without them the mock still starts, but serves only the REST API and logs a warn
 ## Run
 
 ```bash
-conda activate rov-sensors
-cd rov-sensors/rov_sonoptix && python -m sonoptix_mock
+source ~/ros2_ws/src/rov-sensors/env.sh
+ros2 run rov_sonoptix sonoptix_mock
+# or, without building:  cd rov-sensors/rov_sonoptix && python -m sonoptix_mock
 ```
 
 Options: `--host` (default `0.0.0.0`), `--http-port` (8001), `--rtsp-port` (8554), `--serial`, `--no-rtsp`.
 
-`ros2 launch rov_sonoptix sonoptix_echo.launch.py use_mock:=true` starts it for you, together with the ROS driver (already pointed at port 8001), the fan node and the Foxglove bridge. Under ROS it runs on the system Python, so it needs fastapi/uvicorn (from the `.venv`) and `sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly` for the RTSP stream.
+`ros2 launch rov_sonoptix sonoptix_echo.launch.py use_mock:=true` starts it for you, together with the ROS driver (already pointed at port 8001), the fan node and the Foxglove bridge.
 
 Then point the existing scripts at it (the REST port differs from the real sonar's):
 

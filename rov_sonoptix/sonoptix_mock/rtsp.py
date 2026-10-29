@@ -7,7 +7,7 @@ stay connected and wait, as they would on the real unit. A keyframe is sent ever
 30 frames (about 2 s), so a new client waits up to that long for its first image.
 
 Needs GStreamer's RTSP server and an H.264 encoder (x264enc) with Python bindings:
-in the rov-sensors conda env, `conda install -c conda-forge gst-rtsp-server gst-plugins-ugly`.
+`sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly`.
 """
 
 import logging

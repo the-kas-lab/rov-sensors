@@ -59,6 +59,7 @@ SONAR_PARAM_NAMES = ('range_m', 'operation_mode')
 RECONNECT_DELAY_S = 2.0
 SETTINGS_POLL_S = 2.0        # re-read range/mode this often, in case they're changed elsewhere
 HTTP_TIMEOUT_S = 3.0
+SHUTDOWN_HTTP_TIMEOUT_S = 1.0  # keep shutdown well inside ros2 launch's 5 s before it escalates
 PULL_TIMEOUT_NS = 200 * Gst.MSECOND
 
 
@@ -110,12 +111,12 @@ class EchoApi:
     def __init__(self, host, port):
         self.root = f'http://{host}:{port}/api/v1'
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, timeout=HTTP_TIMEOUT_S):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.root + path, data=data, method=method,
                                      headers={'Content-Type': 'application/json'})
         try:
-            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 text = resp.read().decode()
         except urllib.error.HTTPError as e:
             raise ConnectionError(f'{method} {path} -> HTTP {e.code}: {e.read().decode(errors="replace")}')
@@ -150,6 +151,7 @@ class SonoptixEchoNode(Node):
         self._settings = None        # (range_m, operation_mode) the sonar reports
         self._lock = threading.Lock()  # guards _api and _settings against reconnects
         self._frame_number = 0
+        self._sonar_enabled = False  # this node has enabled the transponder: disable it on shutdown
 
         Gst.init(None)
         self._stop = threading.Event()
@@ -187,6 +189,7 @@ class SonoptixEchoNode(Node):
         serial = api.request('GET', '/serial')['value']
         if not self.get_parameter('listen_only').value:
             api.request('PATCH', '/transponder', {'enable': True, **self._sonar_params()})
+            self._sonar_enabled = True
             if api.request('GET', '/streamtype')['value'] != STREAM_TYPE_RTSP:
                 api.request('PUT', '/streamtype', {'value': STREAM_TYPE_RTSP})
         range_m, mode = self._read_settings(api)
@@ -313,18 +316,21 @@ class SonoptixEchoNode(Node):
         self.image_pub.publish(img)
 
     def shutdown(self):
+        # Stop the reader first, so it can't re-enable the sonar after it is disabled below.
         self._stop.set()
-        with self._lock:
-            api = self._api
-        if api is not None and not self.get_parameter('listen_only').value:
-            try:
-                # Stop pinging so the sonar isn't left transmitting, and give the web viewer
-                # its video back.
-                api.request('PATCH', '/transponder', {'enable': False})
-                api.request('PUT', '/streamtype', {'value': STREAM_TYPE_VIDEO})
-            except ConnectionError:
-                pass
         self._reader.join(timeout=3.0)
+        if not self._sonar_enabled or self.get_parameter('listen_only').value:
+            return
+        # Don't rely on the reader's connection: between retries it has none, and the sonar
+        # would be left transmitting.
+        api = EchoApi(self.get_parameter('host').value, self.get_parameter('api_port').value)
+        try:
+            # Stop pinging so the sonar isn't left transmitting, and give the web viewer
+            # its video back.
+            api.request('PATCH', '/transponder', {'enable': False}, timeout=SHUTDOWN_HTTP_TIMEOUT_S)
+            api.request('PUT', '/streamtype', {'value': STREAM_TYPE_VIDEO}, timeout=SHUTDOWN_HTTP_TIMEOUT_S)
+        except ConnectionError as e:
+            self.get_logger().warn(f'Could not disable the Sonoptix ECHO on shutdown: {e}')
 
 
 def main(args=None):

@@ -2,14 +2,7 @@
 
 Plain Python scripts that talk to the sensors directly, without ROS. They're useful for quick hardware checks, and as known-good references that the ROS packages are compared against. They're intentionally independent of the ROS packages, so some small helpers are duplicated.
 
-Run them from the repo root after `source ~/ros2_ws/src/rov-sensors/env.sh`, or in the `rov-sensors` conda environment:
-
-```bash
-conda create -n rov-sensors python=3.10          # one-time
-conda run -n rov-sensors pip install -r requirements.txt
-conda install -n rov-sensors -c conda-forge pygobject gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav   # for sonoptix_echo_reader.py
-conda activate rov-sensors
-```
+Run them from the repo root after `source ~/ros2_ws/src/rov-sensors/env.sh`. The project `.venv` (see the main README's first-time setup) has everything they need; `sonoptix_echo_reader.py` uses the same system GStreamer packages as the ROS camera node.
 
 | Script | What it does | Example |
 |---|---|---|

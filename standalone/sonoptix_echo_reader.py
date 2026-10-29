@@ -8,8 +8,8 @@ per range sample, nearest at the top. The video is yuvj420p (full-range), so
 the luma (Y) plane is the intensity matrix as sent. Settings are changed
 through the REST API (see sonoptix_echo_api.py).
 
-Needs GStreamer's Python bindings: the rov-sensors conda env has them
-(conda-forge pygobject, gstreamer, gst-plugins-*, gst-libav).
+Needs GStreamer's Python bindings (python3-gi, gstreamer1.0-plugins-good/-bad, gstreamer1.0-libav):
+the same system packages as the ROS camera node; the project .venv sees them.
 
 Examples:
     python sonoptix_echo_reader.py --count 10              # 6 m range, print 10 frames
