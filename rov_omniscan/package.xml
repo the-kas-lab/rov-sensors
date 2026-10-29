@@ -3,7 +3,7 @@
 <package format="3">
   <name>rov_omniscan</name>
   <version>0.0.0</version>
-  <description>ROS 2 driver, waterfall display and mock for the Cerulean Omniscan 450 FS sonar</description>
+  <description>ROS 2 driver, sweep map display and mock for the Cerulean Omniscan 450 FS sonar</description>
   <maintainer email="gesemgudino@gmail.com">Gesem Mejia</maintainer>
   <license>TODO: License declaration</license>
 

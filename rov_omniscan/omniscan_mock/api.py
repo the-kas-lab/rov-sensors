@@ -14,6 +14,10 @@ from .device import Config, MockSonar
 from .simulator import PingParams, Scene
 
 
+class Heading(BaseModel):
+    heading_deg: float = Field(..., description="ROV compass heading: 0 = north, 90 = east")
+
+
 class SpeedOfSound(BaseModel):
     speed_of_sound_mps: float = Field(..., gt=1000, lt=2000)
 
@@ -79,6 +83,16 @@ def create_app(config=None):
     def set_speed_of_sound(body: SpeedOfSound):
         sonar().set_speed_of_sound(body.speed_of_sound_mps)
         return body
+
+    @app.get("/heading", response_model=Heading)
+    def get_heading():
+        return Heading(heading_deg=sonar().sim.heading_deg)
+
+    @app.put("/heading", response_model=Heading)
+    def set_heading(body: Heading):
+        """Where the ROV points; the scene's objects echo when the beam faces them."""
+        sonar().sim.heading_deg = body.heading_deg % 360.0
+        return Heading(heading_deg=sonar().sim.heading_deg)
 
     @app.get("/scene", response_model=Scene)
     def get_scene():

@@ -1,7 +1,7 @@
 """
 Omniscan 450 FS sonar -> ROS 2 -> Foxglove.
 
-Starts the sonar driver, the waterfall image node and foxglove_bridge; optionally
+Starts the sonar driver, the sweep map node and foxglove_bridge; optionally
 the mock sonar (no hardware needed) and the Foxglove desktop app. Import
 config/omniscan450_foxglove_layout.json once in Foxglove; it remembers it.
 
@@ -28,6 +28,8 @@ def generate_launch_description():
     use_bridge       = LaunchConfiguration('use_bridge')
     use_foxglove_app = LaunchConfiguration('use_foxglove_app')
     bridge_port      = LaunchConfiguration('bridge_port')
+    heading_topic    = LaunchConfiguration('heading_topic')
+    use_waterfall    = LaunchConfiguration('use_waterfall')
 
     return LaunchDescription([
         DeclareLaunchArgument('use_mock', default_value='false',
@@ -43,6 +45,11 @@ def generate_launch_description():
                               description='Best-effort auto-launch the Foxglove desktop app, pre-connected'),
         DeclareLaunchArgument('bridge_port', default_value='8765',
                               description='foxglove_bridge websocket port'),
+        DeclareLaunchArgument('heading_topic', default_value='/mavros/imu/data',
+                              description='IMU topic with the ROV orientation, for the sweep map '
+                                          '(mock runs: published by mock_heading_teleop)'),
+        DeclareLaunchArgument('use_waterfall', default_value='false',
+                              description='Also publish the older range-vs-time waterfall image'),
 
         # Mock sonar: Ping protocol on 51200 plus its HTTP API on 8000.
         # The driver retries its connection, so start order doesn't matter.
@@ -71,9 +78,18 @@ def generate_launch_description():
 
         Node(
             package='rov_omniscan',
+            executable='sonar_sweep_node',
+            name='sonar_sweep',
+            output='screen',
+            parameters=[{'heading_topic': heading_topic}],
+        ),
+
+        Node(
+            package='rov_omniscan',
             executable='sonar_waterfall_node',
             name='sonar_waterfall',
             output='screen',
+            condition=IfCondition(use_waterfall),
         ),
 
         Node(

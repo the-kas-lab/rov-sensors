@@ -17,6 +17,7 @@ Each sensor can be mocked, so everything can be developed and tested without the
 | I want to… | Command | Needs the robot? |
 |---|---|---|
 | **See sonar + multibeam + camera in Foxglove, no robot** | `ros2 launch rov_bringup rov.launch.py use_omniscan_mock:=true use_multibeam_mock:=true use_camera_mock:=true use_foxglove_app:=true` (camera = laptop webcam; another one: `camera_mock_device:=/dev/videoN`) | No |
+| Turn the mock ROV, to paint the Omniscan sweep map | `ros2 run rov_omniscan mock_heading_teleop` in a **second terminal** (← → turn, space auto-turn); stands in for the robot's IMU | No |
 | Real sonar, laptop webcam as the camera | `ros2 launch rov_bringup rov.launch.py use_camera_mock:=true use_foxglove_app:=true` | Sonar only |
 | **See sonar + multibeam + camera in Foxglove, real robot** | `ros2 launch rov_bringup rov.launch.py use_foxglove_app:=true` (laptop must be `192.168.2.1`, see [Camera stream setup](#camera-stream-setup)) | Yes |
 | Real robot, camera over RTSP instead | `ros2 launch rov_bringup rov.launch.py camera_url:=rtsp://192.168.2.2:8554/<name> use_foxglove_app:=true` | Yes |
@@ -28,11 +29,11 @@ Each sensor can be mocked, so everything can be developed and tested without the
 | Record sonar pings to CSV (standalone, no ROS) | `python standalone/omniscan450_reader.py --count 100 --csv out.csv` | Yes |
 | Check that the multibeam is reachable | `ping 192.168.2.42` | Yes |
 | Print the multibeam's settings (standalone, no ROS) | `python standalone/sonoptix_echo_api.py` | Yes |
-| Print 10 multibeam frames (standalone, no ROS) | `python standalone/sonoptix_echo_reader.py --count 10` (in the `rov-sensors` conda env) | Yes |
+| Print 10 multibeam frames (standalone, no ROS) | `python standalone/sonoptix_echo_reader.py --count 10` | Yes |
 | Save the multibeam's API schema | `python standalone/sonoptix_echo_api.py --openapi echo_api.json` | Yes |
 | Show the camera with OpenCV (standalone, no ROS) | `python standalone/bluerov_camera_reader.py --udp-port 5600` | Yes |
 | Run only the mock sonar | `ros2 run rov_omniscan omniscan_mock` | No |
-| Run the mock multibeam (REST + RTSP) | `cd rov_sonoptix && python -m sonoptix_mock` (in the `rov-sensors` conda env), then use `--host 127.0.0.1 --port 8001` (reader: `--api-port 8001`) with the multibeam scripts | No |
+| Run the mock multibeam (REST + RTSP) | `ros2 run rov_sonoptix sonoptix_mock`, then use `--host 127.0.0.1 --port 8001` (reader: `--api-port 8001`) with the multibeam scripts | No |
 
 **Stop anything with Ctrl-C.** The sonar drivers and readers send their sonar a stop command when they exit, so it isn't left transmitting. The multibeam driver also switches the ECHO back to its WebRTC video stream, for the web viewer. On shutdown the launch log shows `ffmpeg … exit code 255` when the camera mock was running. That's normal: ffmpeg always exits that way when interrupted.
 
@@ -77,7 +78,7 @@ colcon build --symlink-install --packages-select rov_interfaces rov_omniscan rov
 #     multibeam-only: rov_sonoptix/config/sonoptix_echo_foxglove_layout.json)
 ```
 
-**Standalone scripts only:** instead of `.venv`/`env.sh`, you can use a conda env: `conda create -n rov-sensors python=3.10 && conda run -n rov-sensors pip install -r requirements.txt`, then `conda activate rov-sensors`. The multibeam reader also needs GStreamer from conda-forge: see [standalone/README.md](standalone/README.md).
+**Multibeam mock's video stream:** the mock's RTSP stream needs GStreamer's RTSP server and x264 encoder, which the steps above don't install: `sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly`. Without them the mock serves only its REST API.
 
 **When to rebuild:** only after changing a `.msg` file, `setup.py`, `package.xml` or adding files. Python changes take effect without a rebuild, because of `--symlink-install`.
 
@@ -89,7 +90,7 @@ colcon build --symlink-install --packages-select rov_interfaces rov_omniscan rov
 
 1. **Network:** your computer should be `192.168.2.1` (see [Camera stream setup](#camera-stream-setup)). `ping 192.168.2.2` (BlueOS) and `ping 192.168.2.92` (sonar) should both reply.
 2. **Sonar, with the standalone script first:** `python standalone/omniscan450_reader.py --count 10`. It's known to work on this robot, so if it fails, the problem is hardware or network. Expect `Connected … device_type=104 rev=2 fw=1.5.6`.
-3. **Multibeam, with the standalone script first:** `ping 192.168.2.42`, then `python standalone/sonoptix_echo_reader.py --count 10` (in the `rov-sensors` conda env). Expect `Frames: 256 beams x 404 samples for 6.0 m`.
+3. **Multibeam, with the standalone script first:** `ping 192.168.2.42`, then `python standalone/sonoptix_echo_reader.py --count 10`. Expect `Frames: 256 beams x 404 samples for 6.0 m`.
 4. **Everything:** `ros2 launch rov_bringup rov.launch.py use_foxglove_app:=true`. The multibeam node should log `Receiving frames: 256 beams x 404 samples, 6 m, HF, 120 deg`. The camera node should log `Receiving camera from udp port 5600: 1920x1080` within a few seconds.
 
 ### Camera stream setup
@@ -121,7 +122,7 @@ The combined layout is `rov_bringup/config/rov_foxglove_layout.json`.
 | Panel | Shows | How to read it |
 |---|---|---|
 | Camera | `/camera/image_raw/compressed` | the live camera |
-| Sonar waterfall | `/omniscan450/waterfall`, one row per ping, newest at the top | Bright continuous line = surface (seabed, wall). Short specks = fish or particles. |
+| Sonar sweep map | `/omniscan450/sweep`: every ping drawn at the ROV's heading, top-down, north up, ROV in the centre | Turn the ROV to paint the surroundings. Rings = surfaces all around (the seabed, as the sonar points down); blocks and lines = objects and walls at that bearing. The white line is where the sonar points now. Mock runs: turn with `mock_heading_teleop`. |
 | Multibeam fan | `/sonoptix_echo/fan`, a top-down view of the latest frame | The transducer is at the bottom centre, straight ahead is up and starboard is right. The radius is `range_m` and the angle covers the sector (120° at 700 kHz, 90° at 400 kHz). Bright = strong echo. |
 | Current ping | `power_db` against `range_m` for the latest ping | Spike = object, and its x position is the distance. The bump near 0 m is ring-down, so ignore it. The low jagged line is the noise floor. |
 | Strongest echo | `/omniscan450/peak.range` over time | Distance to the strongest echo beyond `peak_blank_m` |
@@ -149,6 +150,7 @@ If a panel is empty:
 | Multibeam: `range_m must be one of 3, 6, 9, …` | The ECHO only keeps those ranges. Any other value would silently become 3 m, so the node refuses it. |
 | Multibeam fan view updates only about once a second | The subscriber uses best-effort QoS. The fan images (about 830 kB) are published reliable, because most best-effort messages that size are lost in transport. Subscribe with reliable QoS; Foxglove does this automatically. |
 | Sonar or multibeam shows only ring-down near 0 m plus noise | Nothing within range, or the ROV is **out of the water**: sound barely passes from the transducer into air. |
+| Sweep map stays empty; log says `No heading yet on /mavros/imu/data` | Nothing publishes the ROV's orientation. Mock runs: start `ros2 run rov_omniscan mock_heading_teleop` in a second terminal. Robot: check that mavros is running (`ros2 topic hz /mavros/imu/data`), or pass `heading_topic:=` with your IMU topic. |
 | `/omniscan450/peak` stays at about 0.2–0.25 m | That's the edge of the ring-down. On the real sonar it extends past the default `peak_blank_m` of 0.2, so raise it to about 0.4 in the Parameters panel. |
 | The reader prints `peak … @ 0.02 m` but Foxglove shows a different distance | Expected. The original reader doesn't skip the ring-down, but the ROS node does. |
 | `standalone/bluerov_camera_reader.py`: `numpy.core.multiarray failed to import` | Ubuntu's OpenCV 4.5.4 needs numpy 1.x, but numpy 2 is installed. The ROS camera node doesn't use OpenCV, so it isn't affected. |
@@ -172,8 +174,10 @@ rov-sensors/
 │   └── msg/SonoptixFrame.msg        one multibeam frame: metadata + range_m[] + beam_angle_deg[] + intensity[]
 ├── rov_omniscan/               sonar package
 │   ├── rov_omniscan/omniscan450_node.py      driver: sonar → ROS topics
-│   ├── rov_omniscan/sonar_waterfall_node.py  profiles → waterfall image
-│   ├── omniscan_mock/                       fake sonar: Ping protocol + FastAPI (own README)
+│   ├── rov_omniscan/sonar_sweep_node.py      profiles + IMU heading → top-down sweep map
+│   ├── rov_omniscan/sonar_waterfall_node.py  profiles → waterfall image (optional)
+│   ├── omniscan_mock/                       fake sonar: Ping protocol + FastAPI (own README),
+│   │                                        plus mock_heading_teleop (keyboard as the IMU)
 │   ├── launch/omniscan450.launch.py
 │   └── config/omniscan450_foxglove_layout.json
 ├── rov_sonoptix/              multibeam package
@@ -191,7 +195,8 @@ rov-sensors/
 ```
 
 ```
-sonar (or mock) ──TCP 51200──▶ omniscan450_node ──▶ /omniscan450/profile ──▶ sonar_waterfall_node ──▶ /omniscan450/waterfall
+sonar (or mock) ──TCP 51200──▶ omniscan450_node ──▶ /omniscan450/profile ──▶ sonar_sweep_node ──▶ /omniscan450/sweep
+                         /mavros/imu/data (or mock_heading_teleop) ──────────────▲
                                                └──▶ /omniscan450/peak
 ECHO (or mock) ──REST :8000 + RTSP H.264 :8554──▶ sonoptix_echo_node ──▶ /sonoptix_echo/frame ──▶ sonoptix_fan_node ──▶ /sonoptix_echo/fan
                                                           └──▶ /sonoptix_echo/image
@@ -219,7 +224,8 @@ The scripts in `standalone/` are intentionally **kept separate** from the ROS pa
 |---|---|---|---|
 | `/omniscan450/profile` | `rov_interfaces/OmniscanProfile` | every ping (~58 Hz at 10 m) | ping metadata + `range_m[]`, `power_db[]` |
 | `/omniscan450/peak` | `sensor_msgs/Range` | every ping | distance of the strongest echo beyond `peak_blank_m` |
-| `/omniscan450/waterfall` | `sensor_msgs/Image` (rgb8) | `publish_rate` (10 Hz) | last `history` (300) pings, newest row on top |
+| `/omniscan450/sweep` | `sensor_msgs/Image` (rgb8), **reliable** QoS | `publish_rate` (10 Hz; about 5 in practice) | top-down, north-up map: each ping at the ROV's heading |
+| `/omniscan450/waterfall` | `sensor_msgs/Image` (rgb8), **reliable** QoS | `publish_rate` (10 Hz; about 8 in practice) | only with `use_waterfall:=true`: last `history` (300) pings, newest row on top |
 | `/sonoptix_echo/frame` | `rov_interfaces/SonoptixFrame` | every frame (~15.6 Hz at 700 kHz, 12.6 Hz at 400 kHz) | frame metadata + `range_m[]`, `beam_angle_deg[]`, `intensity[]` (samples × 256 beams, uint8), about 260 kB |
 | `/sonoptix_echo/image` | `sensor_msgs/Image` (mono8) | every frame | the same frame as an image: rows = range (nearest at the top), columns = beams (port on the left) |
 | `/sonoptix_echo/fan` | `sensor_msgs/Image` (rgb8), **reliable** QoS | `publish_rate` (10 Hz) | top-down fan view of the latest frame, about 830 kB at the default 400 px |
@@ -238,10 +244,31 @@ The scripts in `standalone/` are intentionally **kept separate** from the ROS pa
 | `listen_only` | `false` | no | don't configure the sonar, just publish what it sends |
 | `frame_id` | `omniscan450_link` | ✅ | TF frame of the transducer |
 | `peak_blank_m` | `0.2` | ✅ | ignore this much ring-down when finding the peak |
+| `stall_timeout_s` | `5.0` | on reconnect | reconnect, and resend the settings, if no ping arrives for this long |
 
-The driver retries its connection every 2 s. On shutdown it sends the sonar a stop command, unless `listen_only` is set.
+The driver retries its connection every 2 s, and reconnects if no ping arrives for `stall_timeout_s`; reconnecting resends the settings, which restarts a sonar that another client stopped. Invalid start values are refused at startup. On shutdown it always sends the sonar a stop command, even mid-retry, unless `listen_only` is set.
+
+It reads the socket through a small subclass of brping's `Omniscan450`: brping 0.2.5's `read_io()` spins at 100% CPU and never times out while the sonar sends nothing. `standalone/omniscan450_reader.py` still uses plain brping.
+
+### `sonar_sweep_node` parameters
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `heading_topic` | `/mavros/imu/data` | `sensor_msgs/Imu` with the ROV's orientation (ENU, as mavros publishes it). Launch argument of the same name. |
+| `mount_yaw_deg` | `0.0` | sonar direction relative to the ROV's bow (clockwise) |
+| `mount_tilt_deg` | `0.0` | how far the sonar points down. `0` shows slant range, as Ping Viewer does; set the real tilt to convert to horizontal distance. |
+| `image_size` | `600` | map width and height in pixels; it spans the whole range |
+| `angle_bins` | `720` | angular resolution (0.5°) |
+| `max_fill_deg` | `15.0` | largest turn between two pings that is filled in; bigger jumps paint only the beam width |
+| `beam_width_deg` | `2.0` | angle each ping covers at least |
+| `publish_rate` | `10.0` | images per second (about 1 MB each at 600 px) |
+| `colormap`, `min_db`, `max_db` | `inferno`, NaN | as for the waterfall |
+
+Each ping fills the angle turned since the previous one, so a turn leaves no gaps; newer pings overwrite older ones. The map is cleared when the range or sample count changes. With no heading yet, the node publishes nothing and warns which topic it is waiting for.
 
 ### `sonar_waterfall_node` parameters
+
+Optional since the sweep map replaced it in the layouts: `use_waterfall:=true` on `omniscan450.launch.py`.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -296,11 +323,12 @@ Decoding and JPEG encoding run inside GStreamer, so the node doesn't use OpenCV 
 ### Mocks
 
 - **Sonar:** synthetic pings with the same binary protocol as the real sonar on port 51200. An HTTP API on port 8000 changes the simulated scene (seabed distance, targets, noise). See [rov_omniscan/omniscan_mock/README.md](rov_omniscan/omniscan_mock/README.md).
+  - It also knows the ROV's heading (`PUT /heading`, sent by `mock_heading_teleop`). Its default scene has a seabed all around plus a wall, a rock and a pillar at fixed compass bearings, so turning paints a recognisable sweep map.
   - It reports `device_type=0`, `fw=1.0.0`; the real unit reports `104`, `1.5.6`.
   - Its dB scale is fixed (−45 to 75); the real unit's changes from ping to ping.
 - **Multibeam:** mirrors the Sonoptix ECHO's REST API (firmware 1.5.0) on port 8001 and streams synthetic H.264 frames on `rtsp://…:8554/raw` in the same format, sizes and rates as the real unit. `/mock/scene` changes the simulated targets and seabed. See [rov_sonoptix/sonoptix_mock/README.md](rov_sonoptix/sonoptix_mock/README.md).
   - Its REST port is 8001, not the real sonar's 8000, because the Omniscan mock uses 8000. `sonoptix_echo.launch.py use_mock:=true` points the driver there.
-  - Under `ros2 launch` it needs fastapi/uvicorn (from the `.venv`) and GStreamer's RTSP server and x264 encoder for the system Python (`sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly`). Without them it serves only the REST API, and the driver keeps waiting for frames. It runs fully in the `rov-sensors` conda env: `cd rov_sonoptix && python -m sonoptix_mock`.
+  - Under `ros2 launch` it needs fastapi/uvicorn (from the `.venv`) and GStreamer's RTSP server and x264 encoder (`sudo apt install gir1.2-gst-rtsp-server-1.0 gstreamer1.0-plugins-ugly`). Without them it serves only the REST API, and the driver keeps waiting for frames.
 - **Camera:** `ffmpeg` encodes a local source to H.264 and sends it over RTP/UDP to `127.0.0.1:<udp_port>`, the same format BlueOS sends. The node therefore runs exactly the same receive and decode path it uses on the robot.
   - Source: the webcam given by `mock_device` (default `/dev/video0`; list them with `ls /dev/video*`), at 1280×720, 30 fps, so vision code sees real images.
   - If the webcam is already in use by another app (a video call, Cheese…), ffmpeg exits and the camera node reports `no frames`.

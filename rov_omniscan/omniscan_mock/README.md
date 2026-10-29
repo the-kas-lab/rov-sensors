@@ -61,8 +61,16 @@ These are modelled on the real capture:
 - A seabed echo at about 6 m that moves ±0.4 m (as if the ROV heaves), with a
   reverberation tail behind it.
 - Random clutter echoes, such as fish or particles.
+- Objects at fixed compass bearings: by default a flat tank wall (45°, 3.5 m), a rock
+  (200°, 4.5 m) and a pillar (300°, 2.5 m). An object echoes only while the sonar
+  faces it, using the ROV heading from `PUT /heading` and an assumed 8° beam.
 
-You can change all of this through `/scene`.
+You can change all of this through `/scene` (a target's `bearing_deg`, `angular_width_deg`
+and `flat`; `null` bearing = all around, like the seabed).
+
+The heading normally comes from `mock_heading_teleop`, which also publishes it as
+`/mavros/imu/data` for the ROS sweep map: run `ros2 run rov_omniscan mock_heading_teleop`
+in its own terminal and turn with ← →, or press space to auto-turn.
 
 The `min_pwr_db`/`max_pwr_db` scaling (-45 to 75 dB), `device_type` (0) and the
 firmware version are placeholders. If your code depends on them, set them to
@@ -78,6 +86,7 @@ Interactive docs are at http://localhost:8000/docs.
 | GET/PUT| `/ping_params`      | Same fields as `control_os_ping_params()`                  |
 | PUT    | `/speed_of_sound`   | `{"speed_of_sound_mps": 1480}`                             |
 | GET/PUT| `/scene`            | Simulated environment: targets, noise, ring-down, clutter  |
+| GET/PUT| `/heading`          | ROV compass heading, e.g. `{"heading_deg": 90}`            |
 | GET    | `/profile/latest`   | Last profile as JSON (`?include_raw=true` adds the u16 `pwr_results`) |
 | POST   | `/profile/ping`     | Fire one ping and return it                                |
 | WS     | `/ws/profiles`      | Push every profile as JSON                                 |

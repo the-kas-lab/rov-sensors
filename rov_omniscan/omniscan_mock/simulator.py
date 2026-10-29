@@ -28,13 +28,28 @@ class Target(BaseModel):
     tail_m: float = Field(0.0, ge=0, description="reverberation tail beyond the echo (seabed ~1-2 m)")
     drift_amplitude_m: float = Field(0.0, ge=0, description="sinusoidal range wobble, e.g. ROV heave")
     drift_period_s: float = Field(10.0, gt=0)
+    bearing_deg: float | None = Field(None, description="compass bearing of the object from the ROV; "
+                                                        "None = all around (e.g. the seabed)")
+    angular_width_deg: float = Field(10.0, gt=0, description="how wide the object looks from the ROV")
+    flat: bool = Field(False, description="flat face square to bearing_deg (a wall): farther away "
+                                          "towards its edges; otherwise at distance_m across its width")
 
 
 class Scene(BaseModel):
+    # A seabed all around (the sonar is angled down) plus a few objects at fixed compass
+    # bearings, so turning the ROV (mock_heading_teleop) paints a recognisable sweep.
     targets: list[Target] = Field(default_factory=lambda: [
         Target(distance_m=6.0, strength_db=45.0, width_m=0.08, tail_m=1.5,
                drift_amplitude_m=0.4, drift_period_s=12.0),
+        Target(distance_m=3.5, strength_db=52.0, width_m=0.08, bearing_deg=45.0,
+               angular_width_deg=50.0, flat=True),                                  # tank wall
+        Target(distance_m=4.5, strength_db=48.0, width_m=0.15, bearing_deg=200.0,
+               angular_width_deg=12.0),                                             # rock
+        Target(distance_m=2.5, strength_db=50.0, width_m=0.06, bearing_deg=300.0,
+               angular_width_deg=5.0),                                              # pillar
     ])
+    beam_width_deg: float = Field(8.0, gt=0, description="sonar beam width (assumed): an object "
+                                                         "echoes while it overlaps the beam")
     noise_floor_db: float = Field(-16.0, description="median noise level at gain 0")
     noise_std_db: float = Field(6.0, ge=0)
     ringdown_db: float = Field(61.0, description="peak level right at the transducer")
@@ -61,6 +76,7 @@ class Simulator:
         self.params = PingParams()
         self.speed_of_sound_mps = 1500.0
         self.ping_number = 0
+        self.heading_deg = 0.0   # ROV compass heading, set by mock_heading_teleop via the HTTP API
         self._boot = time.monotonic()
         self._auto_gain_step = 0
         self._rng = np.random.default_rng(self.scene.seed)
@@ -100,6 +116,15 @@ class Simulator:
         for t in s.targets:
             r = t.distance_m + t.drift_amplitude_m * math.sin(2 * math.pi * now / t.drift_period_s)
             level = t.strength_db + gain_db
+            if t.bearing_deg is not None:
+                off = abs((self.heading_deg - t.bearing_deg + 180.0) % 360.0 - 180.0)
+                half_width = t.angular_width_deg / 2
+                if off > half_width + s.beam_width_deg / 2:
+                    continue  # the beam doesn't touch this object
+                if off > half_width:
+                    level -= 12.0 * (off - half_width) / (s.beam_width_deg / 2)  # beam edge
+                if t.flat:
+                    r /= math.cos(math.radians(min(off, half_width)))
             echo = np.maximum(echo, level - 0.5 * ((d - r) / t.width_m) ** 2 * 4.343)
             if t.tail_m > 0:
                 behind = d > r
@@ -135,7 +160,7 @@ class Simulator:
             "max_pwr_db": MAX_PWR_DB,
             "min_pwr_db": MIN_PWR_DB,
             "transducer_heading_deg": 0.0,
-            "vehicle_heading_deg": (20.0 * math.sin(2 * math.pi * now / 60.0)) % 360.0,
+            "vehicle_heading_deg": self.heading_deg,
         }
         self.ping_number = (self.ping_number + 1) & 0xFFFFFFFF
         return fields, raw
