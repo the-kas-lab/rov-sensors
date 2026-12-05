@@ -81,6 +81,9 @@ def generate_launch_description():
         Node(
             package='foxglove_bridge',
             executable='foxglove_bridge',
+            # Exit if this launch dies abruptly (e.g. crashes), instead of lingering and
+            # holding the port; our Python nodes do the same themselves.
+            prefix='setpriv --pdeathsig TERM',
             name='foxglove_bridge',
             output='screen',
             parameters=[{'port': bridge_port}],

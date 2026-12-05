@@ -1,0 +1,5 @@
+fastapi>=0.100
+uvicorn[standard]>=0.23
+numpy
+pydantic>=2
+wlsonar          # RIP2 encoder (the same code that decodes it on the receiving side)

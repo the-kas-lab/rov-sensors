@@ -29,6 +29,8 @@ Parameters:
     min_db, max_db    colour scale; NaN = use the scale the sonar reports
 """
 
+import array
+import ctypes
 import math
 import signal
 
@@ -41,6 +43,9 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu
 
 from rov_interfaces.msg import OmniscanProfile
+
+# array.array, not bytes: rclpy checks a bytes value element by element in Python
+# (~160 ms for a 1 MB image), but takes an array.array('B') as is.
 
 BACKGROUND_RGB = (24, 24, 28)    # not painted yet / outside the range
 RING_RGB = (70, 78, 86)          # range rings
@@ -183,11 +188,21 @@ class SonarSweepNode(Node):
         img.encoding = 'rgb8'
         img.is_bigendian = 0
         img.step = img.width * 3
-        img.data = rgb.tobytes()
+        img.data = array.array('B', rgb.tobytes())  # see the note at the imports
         self.image_pub.publish(img)
 
 
+def exit_with_parent():
+    """Get SIGTERM when the process that started us dies (a crashed ros2 launch, a closed
+    terminal), so this process shuts down cleanly instead of lingering in the background."""
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+
+
 def main(args=None):
+    exit_with_parent()
     rclpy.init(args=args)
     node = SonarSweepNode()
     try:

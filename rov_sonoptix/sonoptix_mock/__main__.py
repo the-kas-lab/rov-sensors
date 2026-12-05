@@ -1,6 +1,7 @@
 """Run the mock sonar: python -m sonoptix_mock [--http-port 8001] [--rtsp-port 8554]"""
 
 import argparse
+import ctypes
 import logging
 import signal
 
@@ -18,7 +19,17 @@ class _Server(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
+def exit_with_parent():
+    """Get SIGTERM when the process that started us dies (a crashed ros2 launch, a closed
+    terminal), so this process shuts down cleanly instead of lingering in the background."""
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+
+
 def main():
+    exit_with_parent()
     parser = argparse.ArgumentParser(description="Mock Sonoptix ECHO multibeam imaging sonar")
     parser.add_argument("--host", default="0.0.0.0", help="interface for both servers")
     parser.add_argument("--http-port", type=int, default=8001,

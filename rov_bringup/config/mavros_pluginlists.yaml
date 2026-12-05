@@ -1,0 +1,16 @@
+# mavros plugins for the topside stack: what the sweep map and the dataset recorder
+# (record_bag.sh) use, instead of mavros's ~56 defaults (measured ~45% of a CPU core with
+# all of them, ~3% with a handful). Allowlist overrides the denylist.
+/**:
+  ros__parameters:
+    plugin_denylist:
+      - '*'
+    plugin_allowlist:
+      - sys_status       # connection, armed/mode (state), battery, sys_status, status text
+      - sys_time         # clock sync, time_reference
+      - imu              # orientation (imu/data: sweep map heading), raw IMU, magnetometer, pressure (depth), water temperature
+      - global_position  # EKF pose/odometry (global_position/local), compass heading, relative depth
+      - local_position   # local pose/velocity, once ArduSub has a position estimate (e.g. with a DVL)
+      - vfr_hud          # heading, depth, speeds, throttle
+      - rc_io            # pilot inputs (rc/in) and thruster outputs (rc/out)
+      - command          # no topics: sys_status asks the autopilot its version through it (else "VER: ... timeout" errors)

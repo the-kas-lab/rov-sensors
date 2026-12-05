@@ -10,6 +10,7 @@ Run them from the repo root after `source ~/ros2_ws/src/rov-sensors/env.sh`. The
 | `bluerov_camera_reader.py` | Opens the BlueOS camera stream (RTSP or RTP/UDP H.264) with OpenCV and shows it in a window | `python standalone/bluerov_camera_reader.py --udp-port 5600` |
 | `sonoptix_echo_api.py` | Talks to the Sonoptix ECHO multibeam's REST API (`http://192.168.2.42:8000/api/v1`): prints its version, status, temperature and settings, saves its OpenAPI schema, enables/disables it, sets range and stream type. Control only, no sonar data yet. Uses only the standard library. | `python standalone/sonoptix_echo_api.py` |
 | `sonoptix_echo_reader.py` | Switches the ECHO to its raw RTSP stream, decodes it with GStreamer and prints one line per frame (beams × samples, strongest return as distance and beam angle). Can save every frame to `.npz`. Restores the sonar's stream type, range, mode and power on exit. **Tested on the robot (in air).** | `python standalone/sonoptix_echo_reader.py --count 10` |
+| `sonar3d_reader.py` | Configures a Water Linked Sonar 3D-15 over its HTTP API, receives its RIP2 range images over UDP multicast with Water Linked's `wlsonar` package, and prints one line per shot (size, field of view, share of pixels with an echo, nearest echo and its direction). Restores the sonar's acoustics, range, mode and UDP output on exit. | `python standalone/sonar3d_reader.py --count 10` |
 | `omniscan_10pings.csv` | 10 real pings recorded with `omniscan450_reader.py --csv` (sonar in air: ring-down plus noise, no echo) | reference data |
 
 Useful options:
@@ -25,6 +26,7 @@ Sonoptix ECHO facts measured on this unit (firmware 1.5.0, serial 2448827):
 - This unit offers only the WebRTC and RTSP stream types; WBMS isn't available.
 
 - `bluerov_camera_reader.py`: `--url rtsp://…` or `--udp-port N`, `--count N`, `--no-display`.
+- `sonar3d_reader.py`: `--host` (default `192.168.2.96`), `--api-port 8002` (the mock: `ros2 run rov_sonar3d sonar3d_mock`), `--range 10`, `--mode low-frequency`, `--count N`, `--listen-only`.
 
 On exit, the sonar reader tells the sonar to stop pinging, unless `--listen-only` is set.
 

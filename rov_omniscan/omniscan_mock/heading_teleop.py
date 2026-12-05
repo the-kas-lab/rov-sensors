@@ -21,6 +21,7 @@ Parameters:
     auto_rate_deg_s  turn rate while auto-turning (positive = clockwise)
 """
 
+import ctypes
 import json
 import math
 import os
@@ -119,7 +120,17 @@ def read_key(timeout):
     return k
 
 
+def exit_with_parent():
+    """Get SIGTERM when the process that started us dies (a crashed ros2 launch, a closed
+    terminal), so this process shuts down cleanly instead of lingering in the background."""
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+
+
 def main(args=None):
+    exit_with_parent()
     if not sys.stdin.isatty():
         raise SystemExit('mock_heading_teleop reads the keyboard: run it in its own terminal '
                          '(ros2 run rov_omniscan mock_heading_teleop), not from a launch file.')

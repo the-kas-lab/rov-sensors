@@ -26,6 +26,7 @@ back on its WebRTC video stream for the web viewer, unless listen_only is set.
 """
 
 import array
+import ctypes
 import json
 import signal
 import threading
@@ -48,6 +49,9 @@ from rclpy.qos import qos_profile_sensor_data  # noqa: E402
 from sensor_msgs.msg import Image  # noqa: E402
 
 from rov_interfaces.msg import SonoptixFrame  # noqa: E402
+
+# array.array, not bytes: rclpy checks a bytes value element by element in Python
+# (~160 ms for a 1 MB image), but takes an array.array('B') as is.
 
 # sonar_range values the sonar keeps, the same in every operation mode (measured on firmware 1.5.0).
 VALID_RANGES_M = (3, 6, 9, 12, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200)
@@ -302,7 +306,7 @@ class SonoptixEchoNode(Node):
         msg.range_m = float32_array(np.arange(rows) * (range_m / rows))
         # Assumes evenly spaced beams (not yet verified on the real sonar).
         msg.beam_angle_deg = float32_array(-sector / 2 + (np.arange(beams) + 0.5) * sector / beams)
-        msg.intensity = frame.tobytes()
+        msg.intensity = array.array('B', frame.tobytes())  # see the note at the imports
         self.frame_pub.publish(msg)
         self._frame_number = (self._frame_number + 1) & 0xFFFFFFFF
 
@@ -333,7 +337,17 @@ class SonoptixEchoNode(Node):
             self.get_logger().warn(f'Could not disable the Sonoptix ECHO on shutdown: {e}')
 
 
+def exit_with_parent():
+    """Get SIGTERM when the process that started us dies (a crashed ros2 launch, a closed
+    terminal), so this process shuts down cleanly instead of lingering in the background."""
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+
+
 def main(args=None):
+    exit_with_parent()
     rclpy.init(args=args)
     node = SonoptixEchoNode()
     try:

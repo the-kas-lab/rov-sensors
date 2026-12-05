@@ -24,6 +24,7 @@ def generate_launch_description():
     udp_port    = LaunchConfiguration('udp_port')
     max_width   = LaunchConfiguration('max_width')
     publish_raw = LaunchConfiguration('publish_raw')
+    publish_jpeg = LaunchConfiguration('publish_jpeg')
     use_bridge  = LaunchConfiguration('use_bridge')
     bridge_port = LaunchConfiguration('bridge_port')
 
@@ -38,8 +39,11 @@ def generate_launch_description():
                               description='Local port receiving the BlueOS RTP/H.264 stream (when url is empty)'),
         DeclareLaunchArgument('max_width', default_value='0',
                               description='Downscale to this width before publishing; 0 = full resolution'),
+        DeclareLaunchArgument('publish_jpeg', default_value='false',
+                              description='Also decode and publish JPEG frames on camera/image_raw/compressed '
+                                          '(costs ~70% of a CPU core at 1080p30)'),
         DeclareLaunchArgument('publish_raw', default_value='false',
-                              description='Also publish uncompressed camera/image_raw'),
+                              description='Also decode and publish uncompressed camera/image_raw'),
         DeclareLaunchArgument('use_bridge', default_value='true',
                               description='Launch foxglove_bridge (websocket server for Foxglove)'),
         DeclareLaunchArgument('bridge_port', default_value='8765',
@@ -48,7 +52,7 @@ def generate_launch_description():
         # Mock camera: encode the webcam exactly the way BlueOS sends the robot camera
         # (H.264 over RTP/UDP, payload 96), so the node runs its real receive/decode path.
         ExecuteProcess(
-            cmd=['ffmpeg', '-hide_banner', '-loglevel', 'error',
+            cmd=['setpriv', '--pdeathsig', 'TERM', 'ffmpeg', '-hide_banner', '-loglevel', 'error',
                  '-f', 'v4l2', '-input_format', 'mjpeg', '-video_size', '1280x720', '-framerate', '30',
                  '-i', mock_device,
                  '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
@@ -69,6 +73,7 @@ def generate_launch_description():
                     PythonExpression(["'' if '", use_mock, "' == 'true' else '", url, "'"]), value_type=str),
                 'udp_port': ParameterValue(udp_port, value_type=int),
                 'max_width': ParameterValue(max_width, value_type=int),
+                'publish_jpeg': ParameterValue(publish_jpeg, value_type=bool),
                 'publish_raw': ParameterValue(publish_raw, value_type=bool),
             }],
         ),
@@ -76,6 +81,9 @@ def generate_launch_description():
         Node(
             package='foxglove_bridge',
             executable='foxglove_bridge',
+            # Exit if this launch dies abruptly (e.g. crashes), instead of lingering and
+            # holding the port; our Python nodes do the same themselves.
+            prefix='setpriv --pdeathsig TERM',
             name='foxglove_bridge',
             output='screen',
             parameters=[{'port': ParameterValue(bridge_port, value_type=int)}],

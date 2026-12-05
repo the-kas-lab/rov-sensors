@@ -3,7 +3,7 @@
 <package format="3">
   <name>rov_bringup</name>
   <version>0.0.0</version>
-  <description>Launches all ROV sensors (sonar, multibeam, camera) with one Foxglove bridge and a combined layout</description>
+  <description>Launches all ROV sensors (sonar, multibeam, 3D sonar, camera) with one Foxglove bridge and a combined layout</description>
   <maintainer email="gesemgudino@gmail.com">Gesem Mejia</maintainer>
   <license>TODO: License declaration</license>
 
@@ -11,8 +11,10 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rov_omniscan</exec_depend>
   <exec_depend>rov_sonoptix</exec_depend>
+  <exec_depend>rov_sonar3d</exec_depend>
   <exec_depend>rov_camera</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>
+  <exec_depend>mavros</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

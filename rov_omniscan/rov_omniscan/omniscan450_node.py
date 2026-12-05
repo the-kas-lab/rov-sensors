@@ -26,6 +26,7 @@ is told to stop pinging, unless listen_only is set.
 
 import array
 import builtins
+import ctypes
 import signal
 import threading
 import time
@@ -54,7 +55,9 @@ builtins.print = lambda *a, **k: None if a[:2] == ("Unknown message: ", 0) else 
 PING_PARAM_NAMES = ('start_m', 'range_m', 'num_results', 'gain_index', 'ping_rate_hz')
 RECONNECT_DELAY_S = 2.0
 CONNECT_TIMEOUT_S = 2.0           # TCP connect; keeps shutdown quick when the sonar is unreachable
-SHUTDOWN_CONNECT_TIMEOUT_S = 1.0  # keep shutdown well inside ros2 launch's 5 s before it escalates
+# Fallback stop connection (only used mid-reconnect). After a connection closes, the real Omniscan
+# takes 1-3.1 s to accept a new one (measured), so allow 4 s; still inside ros2 launch's 5 s budget.
+SHUTDOWN_CONNECT_TIMEOUT_S = 4.0
 
 
 class _Omniscan450(Omniscan450):
@@ -135,6 +138,7 @@ class Omniscan450Node(Node):
         self._sonar = None
         self._sonar_lock = threading.Lock()  # guards self._sonar against reconnects
         self._sonar_enabled = False  # this node has started the sonar pinging: stop it on shutdown
+        self._stop_sent = False      # the stop command went out on the reader's own connection
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._run, daemon=True)
         self._reader.start()
@@ -169,6 +173,11 @@ class Omniscan450Node(Node):
             finally:
                 with self._sonar_lock:
                     if self._sonar is not None and self._sonar.iodev is not None:
+                        # Shutting down (Ctrl-C makes rclpy.ok() false before shutdown() runs, and
+                        # the loop may end in an error from publishing): stop the sonar on this
+                        # live connection, before it closes, however the loop ended.
+                        if self._stop.is_set() or not rclpy.ok():
+                            self._stop_pinging(self._sonar)
                         self._sonar.iodev.close()
                     self._sonar = None
             self._stop.wait(RECONNECT_DELAY_S)
@@ -261,29 +270,53 @@ class Omniscan450Node(Node):
         rng.range = float(distances[peak])
         self.peak_pub.publish(rng)
 
-    def shutdown(self):
-        # Stop the reader first, so it can't restart the sonar after it is stopped below.
-        self._stop.set()
-        self._reader.join(timeout=3.0)
+    def _stop_pinging(self, sonar):
+        """Tell the sonar to stop pinging, on an open connection, if this node started it."""
         if not self._sonar_enabled or self.get_parameter('listen_only').value:
             return
-        # Don't rely on the reader's connection: between retries it has none, and the sonar
-        # keeps pinging without a client.
+        try:
+            sonar.control_os_ping_params(enable=False)
+            # Let the command reach the sonar before the connection closes: closing with unread
+            # pings in the receive buffer makes Linux reset the connection, which can drop it.
+            time.sleep(0.2)
+            self._stop_sent = True
+        except Exception as e:  # brping raises plain Exception
+            self.get_logger().warn(f'Could not send the stop command: {e}')
+
+    def shutdown(self):
+        # Stop the reader: it sends the stop command on its own connection on the way out
+        # (reconnecting to the real Omniscan takes 1-3 s, too slow to rely on).
+        self._stop.set()
+        self._reader.join(timeout=3.0)
+        if self._stop_sent or not self._sonar_enabled or self.get_parameter('listen_only').value:
+            return
+        # The reader had no connection (mid-reconnect): the sonar keeps pinging without a
+        # client, so open one just to stop it.
         host = self.get_parameter('host').value
         port = self.get_parameter('port').value
         try:
             sonar = _Omniscan450()
             sonar.connect_tcp(host, port, timeout=SHUTDOWN_CONNECT_TIMEOUT_S)
             try:
-                # Stop pinging so the sonar isn't left transmitting.
-                sonar.control_os_ping_params(enable=False)
+                sonar.control_os_ping_params(enable=False)  # stop pinging: don't leave it transmitting
+                time.sleep(0.2)  # let the command reach the sonar before the connection closes
             finally:
                 sonar.iodev.close()
         except Exception as e:  # brping raises plain Exception on connect failures
             self.get_logger().warn(f'Could not stop the Omniscan at {host}:{port} on shutdown: {e}')
 
 
+def exit_with_parent():
+    """Get SIGTERM when the process that started us dies (a crashed ros2 launch, a closed
+    terminal), so this process shuts down cleanly instead of lingering in the background."""
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+
+
 def main(args=None):
+    exit_with_parent()
     rclpy.init(args=args)
     node = Omniscan450Node()
     try:

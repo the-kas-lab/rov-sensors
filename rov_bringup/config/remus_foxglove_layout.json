@@ -10,7 +10,7 @@
         "second": "Image!echofan",
         "splitPercentage": 45
       },
-      "splitPercentage": 60
+      "splitPercentage": 55
     },
     "second": {
       "direction": "column",
@@ -23,9 +23,85 @@
       },
       "splitPercentage": 40
     },
-    "splitPercentage": 60
+    "splitPercentage": 65
   },
   "configById": {
+    "Image!bluerovcamera": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 60,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "thetaOffset": 45,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000
+      },
+      "followMode": "follow-pose",
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {
+        "type": "point"
+      },
+      "imageMode": {
+        "imageTopic": "/camera/video"
+      }
+    },
+    "Image!sonarsweep": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 60,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "thetaOffset": 45,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000
+      },
+      "followMode": "follow-pose",
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {
+        "type": "point"
+      },
+      "imageMode": {
+        "imageTopic": "/omniscan450/sweep"
+      }
+    },
     "Plot!sonarprofile": {
       "title": "Current ping: echo strength vs distance",
       "paths": [
@@ -73,47 +149,6 @@
       "isSynced": false,
       "sidebarDimension": 240
     },
-    "Parameters!sonarparams": {
-      "title": "Live parameters (omniscan450.*, sonoptix_echo.*)"
-    },
-    "Image!bluerovcamera": {
-      "cameraState": {
-        "distance": 20,
-        "perspective": true,
-        "phi": 60,
-        "target": [
-          0,
-          0,
-          0
-        ],
-        "targetOffset": [
-          0,
-          0,
-          0
-        ],
-        "targetOrientation": [
-          0,
-          0,
-          0,
-          1
-        ],
-        "thetaOffset": 45,
-        "fovy": 45,
-        "near": 0.5,
-        "far": 5000
-      },
-      "followMode": "follow-pose",
-      "scene": {},
-      "transforms": {},
-      "topics": {},
-      "layers": {},
-      "publish": {
-        "type": "point"
-      },
-      "imageMode": {
-        "imageTopic": "/camera/image_raw/compressed"
-      }
-    },
     "Image!echofan": {
       "cameraState": {
         "distance": 20,
@@ -152,43 +187,8 @@
         "imageTopic": "/sonoptix_echo/fan"
       }
     },
-    "Image!sonarsweep": {
-      "cameraState": {
-        "distance": 20,
-        "perspective": true,
-        "phi": 60,
-        "target": [
-          0,
-          0,
-          0
-        ],
-        "targetOffset": [
-          0,
-          0,
-          0
-        ],
-        "targetOrientation": [
-          0,
-          0,
-          0,
-          1
-        ],
-        "thetaOffset": 45,
-        "fovy": 45,
-        "near": 0.5,
-        "far": 5000
-      },
-      "followMode": "follow-pose",
-      "scene": {},
-      "transforms": {},
-      "topics": {},
-      "layers": {},
-      "publish": {
-        "type": "point"
-      },
-      "imageMode": {
-        "imageTopic": "/omniscan450/sweep"
-      }
+    "Parameters!sonarparams": {
+      "title": "Live parameters (omniscan450.*, sonoptix_echo.*)"
     }
   },
   "globalVariables": {},

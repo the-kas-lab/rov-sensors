@@ -8,3 +8,6 @@ matplotlib       # sonar_waterfall_node colormaps
 
 # Mock multibeam API (rov_sonoptix/sonoptix_mock/); its RTSP stream also needs GStreamer, see its README
 -r rov_sonoptix/sonoptix_mock/requirements.txt
+
+# 3D sonar driver, standalone reader and mock (Water Linked's client and RIP2 codec)
+-r rov_sonar3d/sonar3d_mock/requirements.txt

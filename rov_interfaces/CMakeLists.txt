@@ -8,6 +8,7 @@ find_package(std_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/OmniscanProfile.msg"
   "msg/SonoptixFrame.msg"
+  "msg/Sonar3dFrame.msg"
   DEPENDENCIES std_msgs
 )
 
